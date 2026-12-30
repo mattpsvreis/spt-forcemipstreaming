@@ -16,7 +16,7 @@ This mod comes from a personal **130+ mod** install with heavy bundle loads. Sho
 
 A raid load on a heavily modded install asks the client to hold a huge set of full-resolution textures in RAM and VRAM at the same time. Once those pools fill, the load stalls, the GPU driver times out, or Unity hangs. Mip streaming keeps the high mips on disk until they are needed, so the same bundle load can finish and the raid can start.
 
-The plugin holds streaming off in the menus. Opening location select unloads a large set of menu bundles, and on this Unity build that unload can freeze the main thread while streaming is still serving those bundles. Streaming comes back on when the raid object exists, including while the map is still loading, and goes off again when the raid ends.
+The plugin holds streaming off in the menus. Opening location select unloads a large set of menu bundles, and on this Unity build that unload can freeze the main thread while streaming is still serving those bundles. Transit does the same kind of unload on the current map. Streaming comes back on when the raid object exists, including while the map is still loading, and goes off again when transit or the raid ends.
 
 #### Features
 
@@ -24,12 +24,12 @@ The plugin holds streaming off in the menus. Opening location select unloads a l
 - Holds streaming off in the menus, so loading/unloading bundles doesn't cause a Thread hang, which would freeze the game, needing a restart. Its a race condition, so we can't have Mip Streaming on the menu.
 - Keeps a streaming memory budget of at least 1024 MB.
 - Raises Unity's streaming file-IO request cap when it is below 768.
-- Turns streaming back off when the raid ends, before the next menu unload to avoid the Thread hang freeze.
+- Turns streaming back off when transit or the raid ends, before the map unload, to avoid the Thread hang freeze.
 - Re-applies that state if the game's own graphics code tries to change it.
 
-> **Current release — v1.0.0**
+> **Current release — v1.0.1**
 >
-> First release for SPT 5.0. Built for a heavily modded installs with heavy bundle loads, where raid loads run the client out of RAM and VRAM and hangs the Unity engine or the Graphics driver.
+> Holds mip streaming off at transit and raid stop, before the map unload. Built for heavily modded installs with heavy bundle loads, where raid loads run the client out of RAM and VRAM and hang the Unity engine or the graphics driver.
 
 {.is-info}
 
@@ -41,7 +41,7 @@ Force Mip Streaming changes Unity's texture streaming settings. It leaves items,
 
 It is a client plugin only. Other players in Fika do not need it for your own load to stream.
 
-> Force Mip Streaming does not add a graphics-menu checkbox. The plugin owns the streaming state: off in the menus, on for the raid.
+> Force Mip Streaming does not add a graphics-menu checkbox. The plugin owns the streaming state: off in the menus and during transit or raid unload, on for the raid.
 
 {.is-success}
 
@@ -59,9 +59,9 @@ It is a client plugin only. Other players in Fika do not need it for your own lo
 
 ### Getting started
 
-Install the plugin and start the game as usual. Menus keep mip streaming off. When you start a raid, the plugin turns streaming on for the load and leaves it on until the raid ends. After extract or death, streaming goes off again before the next menu.
+Install the plugin and start the game as usual. Menus keep mip streaming off. When you start a raid, the plugin turns streaming on for the load and leaves it on until transit or the raid ends. After extract, death, or transit, streaming goes off again before the map unload.
 
-The BepInEx log shows `ForceMipStreaming 1.0.0 loaded`, then `Mip streaming held off` in the menus and `Mip streaming forced on` once the raid exists.
+The BepInEx log shows `ForceMipStreaming 1.0.1 loaded`, then `Mip streaming held off` in the menus and `Mip streaming forced on` once the raid exists.
 
 ### FAQ
 
@@ -71,7 +71,7 @@ The next client start loads the plugin. Menus keep streaming off. The next raid 
 
 **Why is streaming off in the menus?**
 
-The raid location select menu specifically unloads a large set of main menu bundles. On this Unity build, that unload can freeze the client while mip streaming is still serving those bundles. Holding streaming off until the raid starts keeps location select usable, and the raid load still gets the memory savings.
+The raid location select menu specifically unloads a large set of main menu bundles. Transit unloads the current map the same way. On this Unity build, that unload can freeze the client while mip streaming is still serving those bundles. Holding streaming off until the next raid starts keeps location select and transit usable, and the raid load still gets the memory savings.
 
 **Why did a 130+ mod install need this?**
 

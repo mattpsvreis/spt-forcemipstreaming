@@ -19,7 +19,7 @@ namespace ForceMipStreaming
     {
         public const string PluginGuid = "com.dark.forcemipstreaming";
         public const string PluginName = "ForceMipStreaming";
-        public const string PluginVersion = "1.0.0";
+        public const string PluginVersion = "1.0.1";
         public const string PluginAuthor = "Dark";
 
         internal const float ForcedBudgetMb = 1024f;
@@ -32,6 +32,8 @@ namespace ForceMipStreaming
         internal static ForceMipHost Host;
         internal static bool LoggedOn;
         internal static bool LoggedOff;
+        internal static bool HoldOffUntilNextRaid;
+        static IntPtr _holdFromGame;
         static bool _forcing;
         static float _idleSince = -1f;
         static ulong _seenUploads = ulong.MaxValue;
@@ -48,6 +50,9 @@ namespace ForceMipStreaming
             TryPatch("ChangeMipStreaming", () => new ChangeMipStreamingPatch().Enable());
             TryPatch("ChangeTexturesQuality", () => new ChangeTexturesQualityPatch().Enable());
             TryPatch("LocationSelect", () => new LocationSelectPatch().Enable());
+            TryPatch("Transit", () => new TransitPatch().Enable());
+            TryPatch("LocalGameStop", () => new LocalGameStopPatch().Enable());
+            TryPatch("GameSessionEnd", () => new GameSessionEndPatch().Enable());
 
             AddComponent<ForceMipHost>();
             // Menu bundle unloads deadlock if mip streaming is active. Keep it off until a raid
@@ -74,6 +79,59 @@ namespace ForceMipStreaming
             }
         }
 
+        internal static bool GameStopping()
+        {
+            try
+            {
+                if (!RaidActive()) return false;
+                var status = Singleton<AbstractGame>.Instance.Status;
+                return status == GameStatus.Stopping
+                    || status == GameStatus.SoftStopping
+                    || status == GameStatus.Stopped;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        internal static IntPtr CurrentGamePtr()
+        {
+            try
+            {
+                if (!RaidActive()) return IntPtr.Zero;
+                return Singleton<AbstractGame>.Instance.Pointer;
+            }
+            catch
+            {
+                return IntPtr.Zero;
+            }
+        }
+
+        internal static bool ShouldStream()
+        {
+            if (HoldOffUntilNextRaid)
+            {
+                var current = CurrentGamePtr();
+                // Stay off for the raid that started the unload, and through the gap
+                // before the next raid object exists.
+                if (current == IntPtr.Zero || current == _holdFromGame || GameStopping())
+                    return false;
+
+                HoldOffUntilNextRaid = false;
+                _holdFromGame = IntPtr.Zero;
+            }
+
+            return RaidActive() && !GameStopping();
+        }
+
+        internal static void BeginUnloadGuard(string reason)
+        {
+            HoldOffUntilNextRaid = true;
+            _holdFromGame = CurrentGamePtr();
+            ForceOff(reason);
+        }
+
         internal static bool StreamingBusy()
         {
             if (!QualitySettings.streamingMipmapsActive) return false;
@@ -98,7 +156,7 @@ namespace ForceMipStreaming
 
         internal static void SyncStreaming(string reason)
         {
-            if (RaidActive()) ForceOn(reason);
+            if (ShouldStream()) ForceOn(reason);
             else ForceOff(reason);
         }
 
@@ -207,7 +265,8 @@ namespace ForceMipStreaming
         [PatchPrefix]
         public static void Prefix(ref bool value)
         {
-            if (Plugin.RaidActive()) value = true;
+            if (Plugin.ShouldStream()) value = true;
+            else if (Plugin.HoldOffUntilNextRaid) value = false;
         }
     }
 
@@ -218,7 +277,8 @@ namespace ForceMipStreaming
         [PatchPrefix]
         public static void Prefix(ref bool value)
         {
-            if (Plugin.RaidActive()) value = true;
+            if (Plugin.ShouldStream()) value = true;
+            else if (Plugin.HoldOffUntilNextRaid) value = false;
         }
     }
 
@@ -230,7 +290,44 @@ namespace ForceMipStreaming
         public static void Prefix(GraphicsSettingsController __instance, ref bool mipStreamingIsOn)
         {
             Plugin.Controller = __instance;
-            if (Plugin.RaidActive()) mipStreamingIsOn = true;
+            if (Plugin.ShouldStream()) mipStreamingIsOn = true;
+            else if (Plugin.HoldOffUntilNextRaid) mipStreamingIsOn = false;
+        }
+    }
+
+    // Transit unloads the current map the same way location select unloads menu bundles.
+    // Drop streaming before that unload starts, then leave it off until the next raid exists.
+    sealed class TransitPatch : ModulePatch
+    {
+        protected override MethodBase GetTargetMethod() => AccessTools.Method(typeof(LocalTransitController), "Transit");
+
+        [PatchPrefix]
+        public static void Prefix()
+        {
+            Plugin.BeginUnloadGuard("transit");
+        }
+    }
+
+    sealed class LocalGameStopPatch : ModulePatch
+    {
+        protected override MethodBase GetTargetMethod() => AccessTools.Method(typeof(LocalGame), "Stop");
+
+        [PatchPrefix]
+        public static void Prefix()
+        {
+            Plugin.BeginUnloadGuard("raid stop");
+        }
+    }
+
+    sealed class GameSessionEndPatch : ModulePatch
+    {
+        protected override MethodBase GetTargetMethod() =>
+            AccessTools.Method(typeof(Player), "OnGameSessionEnd", new[] { typeof(ExitStatus), typeof(float), typeof(string), typeof(string) });
+
+        [PatchPrefix]
+        public static void Prefix()
+        {
+            Plugin.BeginUnloadGuard("raid end");
         }
     }
 

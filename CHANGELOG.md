@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.1 - 2026-12-30
+
+- Holds mip streaming off as soon as a transit or raid stop starts, before the map unload. Leaving Streets through transit froze the client while streaming was still serving the raid bundles.
+- Turns streaming back on when the next raid object exists, including a transit destination load.
+
 ## 1.0.0 - 2026-12-30
 
 First release for SPT 5.0.

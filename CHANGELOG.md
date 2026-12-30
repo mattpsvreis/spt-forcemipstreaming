@@ -1,0 +1,18 @@
+# Changelog
+
+## 1.0.0 - 2026-12-30
+
+First release for SPT 5.0.
+
+### Added
+
+- Forces Unity mipmap streaming on during raid load and in raid, so a heavily modded install can get in-raid without filling RAM and VRAM.
+- Built for the 130+ mod case with heavy bundle loads, where Shoreline and similar maps ran the client out of memory and hung the Unity engine or the GPU driver.
+- Holds streaming off in the menus, so location select can unload menu bundles without freezing.
+- Streaming memory budget of at least 1024 MB, and a streaming file-IO request cap of at least 768.
+- Turns streaming back off when the raid ends.
+
+### Notes
+
+- Client plugin only. No server part.
+- SPT 5.0 leaves mip streaming off, and this client has no working graphics toggle for it.

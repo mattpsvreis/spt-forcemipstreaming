@@ -4,7 +4,7 @@
 
 #### Stream raid textures in. Keep a heavily modded (100+ mods) install under the RAM and VRAM ceiling.
 
-**ForceMipStreaming** is a client plugin for SPT 5.0. It turns Unity mipmap streaming back on for raid loads, so map and mod textures come in by mip level instead of landing in memory at full size all at once.
+**Force Mip Streaming** is a client plugin that turns Unity mipmap streaming back on for raid loads, so map and mod textures come in by mip level instead of landing in memory at full size all at once.
 
 BSG originally disabled Unity's Mip Streaming with EFT 1.0.0 through code, claiming it was causing too many crashes and they simply just lazy'd out. I think that's bullshit and we should be able to have heavy installs and Mip Streaming helps achieve that when VRAM and RAM starts becoming a commodity for your computer.
 

@@ -27,9 +27,9 @@ The plugin holds streaming off in the menus, hideout, and narrate scenes. Openin
 - Turns streaming back off when transit, hideout, or the raid ends, before the next unload, to avoid the Thread hang freeze.
 - Re-applies that state if the game's own graphics code tries to change it.
 
-> **Current release — v1.0.3**
+> **Current release — v1.1.0**
 >
-> Keeps mip streaming off after a raid until the next real raid starts, including through menu return and quit. Built for heavily modded installs with heavy bundle loads, where raid loads run the client out of RAM and VRAM and hang the Unity engine or the graphics driver.
+> Raid transitions now use a single game instance for each streaming check. Streaming stays off in the menu and hideout.
 
 {.is-info}
 
@@ -61,7 +61,7 @@ It is a client plugin only. Other players in Fika do not need it for your own lo
 
 Install the plugin and start the game as usual. Menus and hideout keep mip streaming off. When you start a raid, the plugin turns streaming on for the load and leaves it on until transit or the raid ends. After extract, death, transit, leaving hideout, or quitting from the menu, streaming stays off.
 
-The BepInEx log shows `ForceMipStreaming 1.0.3 loaded`, then `Mip streaming held off` in the menus and `Mip streaming forced on` once the raid exists.
+The BepInEx log shows `ForceMipStreaming 1.1.0 loaded`, then `Mip streaming held off` in the menus and `Mip streaming forced on` once the raid exists.
 
 ### FAQ
 

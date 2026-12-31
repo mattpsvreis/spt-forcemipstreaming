@@ -20,7 +20,7 @@ namespace ForceMipStreaming
     {
         public const string PluginGuid = "com.dark.forcemipstreaming";
         public const string PluginName = "ForceMipStreaming";
-        public const string PluginVersion = "1.0.3";
+        public const string PluginVersion = "1.1.0";
         public const string PluginAuthor = "Dark";
 
         internal const float ForcedBudgetMb = 1024f;
@@ -74,21 +74,19 @@ namespace ForceMipStreaming
             catch (Exception ex) { Logger.LogError($"Patch {name} failed: {ex.InnerException?.Message ?? ex.Message}"); }
         }
 
-        internal static bool RaidActive()
+        // Take one snapshot per check. Even a single frame can span a raid transition.
+        private static AbstractGame CurrentRaid()
         {
             try
             {
-                if (!Singleton<AbstractGame>.Instantiated || Singleton<AbstractGame>.Instance == null)
-                    return false;
-                // Hideout and narrate also create an AbstractGame. They are menu scenes, and
-                // location select still unloads menu bundles after leaving them.
-                if (IsMenuGame(Singleton<AbstractGame>.Instance) || HideoutWorldActive())
-                    return false;
-                return true;
+                if (!Singleton<AbstractGame>.Instantiated) return null;
+                var game = Singleton<AbstractGame>.Instance;
+                if (game == null || IsMenuGame(game) || HideoutWorldActive()) return null;
+                return game;
             }
             catch
             {
-                return false;
+                return null;
             }
         }
 
@@ -122,12 +120,11 @@ namespace ForceMipStreaming
             }
         }
 
-        internal static bool GameStopping()
+        private static bool GameStopping(AbstractGame game)
         {
             try
             {
-                if (!RaidActive()) return false;
-                var status = Singleton<AbstractGame>.Instance.Status;
+                var status = game.Status;
                 return status == GameStatus.Stopping
                     || status == GameStatus.SoftStopping
                     || status == GameStatus.Stopped;
@@ -138,12 +135,11 @@ namespace ForceMipStreaming
             }
         }
 
-        internal static IntPtr CurrentGamePtr()
+        private static IntPtr GamePtr(AbstractGame game)
         {
             try
             {
-                if (!RaidActive()) return IntPtr.Zero;
-                return Singleton<AbstractGame>.Instance.Pointer;
+                return game != null ? game.Pointer : IntPtr.Zero;
             }
             catch
             {
@@ -154,16 +150,15 @@ namespace ForceMipStreaming
         internal static bool ShouldStream()
         {
             if (ShuttingDown) return false;
+            var raid = CurrentRaid();
+            if (raid == null || GameStopping(raid)) return false;
 
             if (HoldOffUntilNextRaid)
             {
                 // Only a real raid may lift the hold. Hideout, narrate, and menu
                 // objects are not raids, and a later unload guard must not forget
                 // which raid started the hold.
-                if (!RaidActive() || GameStopping())
-                    return false;
-
-                var current = CurrentGamePtr();
+                var current = GamePtr(raid);
                 if (current == IntPtr.Zero || (_holdFromGame != IntPtr.Zero && current == _holdFromGame))
                     return false;
 
@@ -171,13 +166,13 @@ namespace ForceMipStreaming
                 _holdFromGame = IntPtr.Zero;
             }
 
-            return RaidActive() && !GameStopping();
+            return true;
         }
 
         internal static void BeginUnloadGuard(string reason)
         {
             HoldOffUntilNextRaid = true;
-            var current = CurrentGamePtr();
+            var current = GamePtr(CurrentRaid());
             if (current != IntPtr.Zero)
                 _holdFromGame = current;
             ForceOff(reason);
@@ -232,10 +227,12 @@ namespace ForceMipStreaming
             _forcing = true;
             try
             {
-                QualitySettings.streamingMipmapsActive = true;
+                if (!QualitySettings.streamingMipmapsActive)
+                    QualitySettings.streamingMipmapsActive = true;
                 if (QualitySettings.streamingMipmapsMemoryBudget < ForcedBudgetMb)
                     QualitySettings.streamingMipmapsMemoryBudget = ForcedBudgetMb;
-                QualitySettings.streamingMipmapsAddAllCameras = true;
+                if (!QualitySettings.streamingMipmapsAddAllCameras)
+                    QualitySettings.streamingMipmapsAddAllCameras = true;
                 if (QualitySettings.streamingMipmapsMaxFileIORequests < 768)
                     QualitySettings.streamingMipmapsMaxFileIORequests = 768;
 

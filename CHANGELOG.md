@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.1.0 - 2026-12-31
+
+- Check raid status and identity together so a transition cannot mix data from two sessions.
+
 ## 1.0.3 - 2026-12-30
 
 - Keeps mip streaming off after a raid until the next real raid starts. Returning to the menu, hideout unload, and quit no longer lift that hold, which had left streaming on and hung the client process after a normal menu quit.

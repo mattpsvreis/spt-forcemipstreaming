@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.2 - 2026-12-30
+
+- Keeps mip streaming off in hideout and after leaving it. Hideout starts a `HideoutGame`, which the plugin had treated as a raid, so location select froze on the menu bundle unload.
+- Also keeps streaming off during narrate scenes, and forces it off again when location select opens.
+
 ## 1.0.1 - 2026-12-30
 
 - Holds mip streaming off as soon as a transit or raid stop starts, before the map unload. Leaving Streets through transit froze the client while streaming was still serving the raid bundles.

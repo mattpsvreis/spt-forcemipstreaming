@@ -7,6 +7,7 @@ using Comfort.Common;
 using EFT;
 using EFT.Settings.Graphics;
 using HarmonyLib;
+using Il2CppInterop.Runtime;
 using SPTushonka.Reflection.Il2Cpp;
 using SPTushonka.Reflection.Patching;
 using UnityEngine;
@@ -19,7 +20,7 @@ namespace ForceMipStreaming
     {
         public const string PluginGuid = "com.dark.forcemipstreaming";
         public const string PluginName = "ForceMipStreaming";
-        public const string PluginVersion = "1.0.1";
+        public const string PluginVersion = "1.0.2";
         public const string PluginAuthor = "Dark";
 
         internal const float ForcedBudgetMb = 1024f;
@@ -53,6 +54,8 @@ namespace ForceMipStreaming
             TryPatch("Transit", () => new TransitPatch().Enable());
             TryPatch("LocalGameStop", () => new LocalGameStopPatch().Enable());
             TryPatch("GameSessionEnd", () => new GameSessionEndPatch().Enable());
+            TryPatch("HideoutHide", () => new HideoutHidePatch().Enable());
+            TryPatch("HideoutUnload", () => new HideoutUnloadPatch().Enable());
 
             AddComponent<ForceMipHost>();
             // Menu bundle unloads deadlock if mip streaming is active. Keep it off until a raid
@@ -71,7 +74,43 @@ namespace ForceMipStreaming
         {
             try
             {
-                return Singleton<AbstractGame>.Instantiated && Singleton<AbstractGame>.Instance != null;
+                if (!Singleton<AbstractGame>.Instantiated || Singleton<AbstractGame>.Instance == null)
+                    return false;
+                // Hideout and narrate also create an AbstractGame. They are menu scenes, and
+                // location select still unloads menu bundles after leaving them.
+                if (IsMenuGame(Singleton<AbstractGame>.Instance) || HideoutWorldActive())
+                    return false;
+                return true;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        internal static bool IsMenuGame(AbstractGame game)
+        {
+            if (game == null) return false;
+            try
+            {
+                return game.TryCast<HideoutGame>() != null || game.TryCast<NarrateGame>() != null;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        internal static bool HideoutWorldActive()
+        {
+            try
+            {
+                if (!Singleton<GameWorld>.Instantiated) return false;
+                var world = Singleton<GameWorld>.Instance;
+                if (world == null) return false;
+                if (world.TryCast<HideoutGameWorld>() != null) return true;
+                var location = world.LocationId;
+                return location != null && location.Equals("hideout", StringComparison.OrdinalIgnoreCase);
             }
             catch
             {
@@ -331,6 +370,30 @@ namespace ForceMipStreaming
         }
     }
 
+    sealed class HideoutHidePatch : ModulePatch
+    {
+        protected override MethodBase GetTargetMethod() =>
+            AccessTools.Method(typeof(TarkovApplication.HideoutController), "HideHideout");
+
+        [PatchPrefix]
+        public static void Prefix()
+        {
+            Plugin.ForceOff("hideout hide");
+        }
+    }
+
+    sealed class HideoutUnloadPatch : ModulePatch
+    {
+        protected override MethodBase GetTargetMethod() =>
+            AccessTools.Method(typeof(TarkovApplication.HideoutController), "UnloadHideout");
+
+        [PatchPrefix]
+        public static void Prefix()
+        {
+            Plugin.BeginUnloadGuard("hideout unload");
+        }
+    }
+
     // If streaming is somehow still on in the menu, hold location select until it looks idle.
     // The real menu guard is keeping streaming off until raid load.
     sealed class LocationSelectPatch : ModulePatch
@@ -345,6 +408,9 @@ namespace ForceMipStreaming
         [PatchPrefix]
         public static bool Prefix(MatchmakerOperation __instance)
         {
+            if (!Plugin.ShouldStream())
+                Plugin.ForceOff("location select");
+
             if (_passthrough || !QualitySettings.streamingMipmapsActive || Plugin.StreamingSettled())
                 return true;
 

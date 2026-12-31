@@ -20,7 +20,7 @@ namespace ForceMipStreaming
     {
         public const string PluginGuid = "com.dark.forcemipstreaming";
         public const string PluginName = "ForceMipStreaming";
-        public const string PluginVersion = "1.0.2";
+        public const string PluginVersion = "1.0.3";
         public const string PluginAuthor = "Dark";
 
         internal const float ForcedBudgetMb = 1024f;
@@ -34,6 +34,7 @@ namespace ForceMipStreaming
         internal static bool LoggedOn;
         internal static bool LoggedOff;
         internal static bool HoldOffUntilNextRaid;
+        internal static bool ShuttingDown;
         static IntPtr _holdFromGame;
         static bool _forcing;
         static float _idleSince = -1f;
@@ -56,6 +57,9 @@ namespace ForceMipStreaming
             TryPatch("GameSessionEnd", () => new GameSessionEndPatch().Enable());
             TryPatch("HideoutHide", () => new HideoutHidePatch().Enable());
             TryPatch("HideoutUnload", () => new HideoutUnloadPatch().Enable());
+            TryPatch("MenuQuit", () => new MenuQuitPatch().Enable());
+            TryPatch("ExitConfirm", () => new ExitConfirmPatch().Enable());
+            TryPatch("ApplicationQuit", () => new ApplicationQuitPatch().Enable());
 
             AddComponent<ForceMipHost>();
             // Menu bundle unloads deadlock if mip streaming is active. Keep it off until a raid
@@ -149,12 +153,18 @@ namespace ForceMipStreaming
 
         internal static bool ShouldStream()
         {
+            if (ShuttingDown) return false;
+
             if (HoldOffUntilNextRaid)
             {
+                // Only a real raid may lift the hold. Hideout, narrate, and menu
+                // objects are not raids, and a later unload guard must not forget
+                // which raid started the hold.
+                if (!RaidActive() || GameStopping())
+                    return false;
+
                 var current = CurrentGamePtr();
-                // Stay off for the raid that started the unload, and through the gap
-                // before the next raid object exists.
-                if (current == IntPtr.Zero || current == _holdFromGame || GameStopping())
+                if (current == IntPtr.Zero || (_holdFromGame != IntPtr.Zero && current == _holdFromGame))
                     return false;
 
                 HoldOffUntilNextRaid = false;
@@ -167,7 +177,16 @@ namespace ForceMipStreaming
         internal static void BeginUnloadGuard(string reason)
         {
             HoldOffUntilNextRaid = true;
-            _holdFromGame = CurrentGamePtr();
+            var current = CurrentGamePtr();
+            if (current != IntPtr.Zero)
+                _holdFromGame = current;
+            ForceOff(reason);
+        }
+
+        internal static void BeginShutdown(string reason)
+        {
+            ShuttingDown = true;
+            HoldOffUntilNextRaid = true;
             ForceOff(reason);
         }
 
@@ -195,6 +214,12 @@ namespace ForceMipStreaming
 
         internal static void SyncStreaming(string reason)
         {
+            if (ShuttingDown)
+            {
+                ForceOff(reason);
+                return;
+            }
+
             if (ShouldStream()) ForceOn(reason);
             else ForceOff(reason);
         }
@@ -279,9 +304,15 @@ namespace ForceMipStreaming
 
         void Update()
         {
+            if (Plugin.ShuttingDown) return;
             Plugin.SyncStreaming("watchdog");
             Plugin.NoteStreamingState();
             LocationSelectPatch.Tick();
+        }
+
+        void OnApplicationQuit()
+        {
+            Plugin.BeginShutdown("application quit");
         }
     }
 
@@ -304,8 +335,7 @@ namespace ForceMipStreaming
         [PatchPrefix]
         public static void Prefix(ref bool value)
         {
-            if (Plugin.ShouldStream()) value = true;
-            else if (Plugin.HoldOffUntilNextRaid) value = false;
+            value = Plugin.ShouldStream();
         }
     }
 
@@ -316,8 +346,7 @@ namespace ForceMipStreaming
         [PatchPrefix]
         public static void Prefix(ref bool value)
         {
-            if (Plugin.ShouldStream()) value = true;
-            else if (Plugin.HoldOffUntilNextRaid) value = false;
+            value = Plugin.ShouldStream();
         }
     }
 
@@ -329,8 +358,7 @@ namespace ForceMipStreaming
         public static void Prefix(GraphicsSettingsController __instance, ref bool mipStreamingIsOn)
         {
             Plugin.Controller = __instance;
-            if (Plugin.ShouldStream()) mipStreamingIsOn = true;
-            else if (Plugin.HoldOffUntilNextRaid) mipStreamingIsOn = false;
+            mipStreamingIsOn = Plugin.ShouldStream();
         }
     }
 
@@ -390,7 +418,47 @@ namespace ForceMipStreaming
         [PatchPrefix]
         public static void Prefix()
         {
-            Plugin.BeginUnloadGuard("hideout unload");
+            // Hideout unload is a menu unload, including the quit path. Keep the
+            // raid hold pointer intact so a leftover raid object cannot look new.
+            Plugin.ForceOff("hideout unload");
+        }
+    }
+
+    // Logout and ExitApplication are inlined into the menu quit callbacks, so those
+    // callbacks are the methods the client actually runs.
+    sealed class MenuQuitPatch : ModulePatch
+    {
+        protected override MethodBase GetTargetMethod() =>
+            AccessTools.Method(typeof(TarkovApplication), "_MainMenu_b__234_4");
+
+        [PatchPrefix]
+        public static void Prefix()
+        {
+            Plugin.BeginShutdown("menu quit");
+        }
+    }
+
+    sealed class ExitConfirmPatch : ModulePatch
+    {
+        protected override MethodBase GetTargetMethod() =>
+            AccessTools.Method(typeof(TarkovApplication), "_ExitApplicationWithConfirm_b__229_0");
+
+        [PatchPrefix]
+        public static void Prefix()
+        {
+            Plugin.BeginShutdown("exit confirm");
+        }
+    }
+
+    sealed class ApplicationQuitPatch : ModulePatch
+    {
+        protected override MethodBase GetTargetMethod() =>
+            AccessTools.Method(typeof(TarkovApplication), "OnApplicationQuit");
+
+        [PatchPrefix]
+        public static void Prefix()
+        {
+            Plugin.BeginShutdown("application quit");
         }
     }
 

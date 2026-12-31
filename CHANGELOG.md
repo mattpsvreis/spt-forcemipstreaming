@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.3 - 2026-12-30
+
+- Keeps mip streaming off after a raid until the next real raid starts. Returning to the menu, hideout unload, and quit no longer lift that hold, which had left streaming on and hung the client process after a normal menu quit.
+
 ## 1.0.2 - 2026-12-30
 
 - Keeps mip streaming off in hideout and after leaving it. Hideout starts a `HideoutGame`, which the plugin had treated as a raid, so location select froze on the menu bundle unload.
